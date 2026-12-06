@@ -241,8 +241,8 @@ rpds-py 0.27.0 on musl-armv7l: ● source
   unless `--notes` already has a build lab verdict or `no compiler` already applies. A `.zip` or refused sdist says
   nothing, and `source` stays `source`.
 - With `--fix`, a gap with no fix on a Linux target that builds from source also says which distro packages provide
-  those needs (only a Rust toolchain, CMake, a C/C++ compiler and a Fortran compiler are mapped; `--explain` isn't
-  needed for this):
+  those needs (only a Rust toolchain, CMake, a C/C++ compiler and a Fortran compiler are mapped, and a Fortran
+  compiler comes with a C/C++ compiler, since f2py's wrappers are C; `--explain` isn't needed for this):
 
   ```text
   No fix yet:

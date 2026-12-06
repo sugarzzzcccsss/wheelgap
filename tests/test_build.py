@@ -1991,7 +1991,11 @@ MESON_PYPROJECT = b'[build-system]\nrequires = ["meson-python", "cython"]\nbuild
             True,
         ),
         (
-            [member("pkg-1.0/meson.build", b"project('pkg', 'c', license: '''It's (MIT)''', 'fortran')\n")],
+            [
+                member(
+                    "pkg-1.0/meson.build", b"project('pkg', 'c', license: '''It's (MIT)''')\nadd_languages('fortran')\n"
+                )
+            ],
             True,
         ),
         # A .f90 file alone (e.g. numpy's f2py tests) does not prove Fortran is required to build.
@@ -2046,22 +2050,22 @@ def test_fetch_sdist_build_fortran_detection(tmp_path, fake_files, members, expe
             ["setuptools"],
             MUSL,
             "Alpine",
-            f"{APK} gfortran",
-            (build.FORTRAN,),
+            f"{APK} build-base gfortran",
+            (build.COMPILER, build.FORTRAN),
         ),
         (
             ["setuptools"],
             LINUX,
             "Debian or Ubuntu",
-            f"{APT} gfortran",
-            (build.FORTRAN,),
+            f"{APT} build-essential gfortran",
+            (build.COMPILER, build.FORTRAN),
         ),
         (
             ["setuptools"],
             RHEL8,
             "RHEL or Amazon Linux",
-            f"{DNF} gcc-gfortran",
-            (build.FORTRAN,),
+            f"{DNF} gcc gcc-c++ make gcc-gfortran",
+            (build.COMPILER, build.FORTRAN),
         ),
     ],
 )
@@ -2159,3 +2163,26 @@ def test_cache_roundtrip_fortran():
     assert loaded == {"answer": answer}
     bi = build._info(loaded["answer"])
     assert bi is not None and bi.fortran is True
+
+
+@pytest.mark.parametrize(
+    "build_file",
+    [
+        member("x-1.0/meson.build", b"project('x', 'c', 'fortran')\n"),
+        member("x-1.0/CMakeLists.txt", b"project(x LANGUAGES C Fortran)\n"),
+    ],
+)
+def test_lookup_finds_fortran_without_a_build_system_table(tmp_path, fake_files, build_file):
+    # A setup.py-only sdist, with no pyproject.toml: the root build file still proves a Fortran compiler.
+    data = x_sdist(tmp_path, member("x-1.0/setup.py", b"setup(ext_modules=[])\n"), build_file)
+    fake_files.files["x-1.0.tar.gz"] = data
+    p = pkg(sha256=sha(data))
+    found = build.lookup(p, LOCK, phase(), write_cache=True)
+    assert found is not None and found.fortran is True and found.has_pyproject is False
+    assert cache.load_build(PYPI, "x", "1.0", sha(data))["answer"]["fortran"] is True
+    calls = len(fake_files.calls)
+    assert build.lookup(p, LOCK, phase(), read_cache=True) == found
+    assert len(fake_files.calls) == calls  # from the cache
+    # --fix names the C compiler with it: f2py's wrappers are C, and Alpine's gfortran doesn't bring musl-dev.
+    packages = build.system_packages(found, MUSL[0])
+    assert packages is not None and packages.command == f"{APK} build-base gfortran"

@@ -801,7 +801,7 @@ With `--explain`, also say what each `source` build needs (`build needs: at leas
 a root `meson.build` or `CMakeLists.txt` requires Fortran. With `--fix`, also say which
 distro packages to install to build a gap with no fix on a Linux target (`apk add --no-cache build-base` on Alpine,
 `apt-get update && apt-get install -y build-essential` on Debian or Ubuntu, `dnf install -y gcc gcc-c++ make` on RHEL
-or Amazon Linux, read from a glibc 2.28 or 2.34 floor, adding `gfortran` or `gcc-gfortran` when Fortran is required);
+or Amazon Linux, read from a glibc 2.28 or 2.34 floor, adding `gfortran` or `gcc-gfortran`, with the C compiler's packages, when Fortran is required);
 only those gaps' sdists are read then.
 It downloads sdists, so it's
 opt-in, and only for packages that pass [the PyPI-origin rule](how-it-works.md#pypi-origin); it's off with `--offline`,

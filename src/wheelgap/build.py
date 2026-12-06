@@ -331,8 +331,8 @@ def system_packages(info: BuildInfo, target: Target) -> SystemPackages | None:
         return None
     distro, command, by_need, distro_python = _SYSTEM[family]
     found = {NEEDS.get(canonicalize_name(r.name)) for r in requires_for(info, [target])}
-    if info.fortran:
-        found.add(FORTRAN)
+    if info.fortran:  # and a C compiler: f2py's wrappers are C, and Alpine's gfortran doesn't bring musl-dev
+        found |= {FORTRAN} if CMAKE in found else {FORTRAN, COMPILER}
     needs = tuple(need for need in (RUST, CMAKE, COMPILER, FORTRAN) if need in found)
     if not needs:
         return None

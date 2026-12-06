@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `--explain --build-info`, `--fix --build-info` and MCP `explain_install_failure`: when a `.tar.gz` sdist's root `meson.build` (`project(..., 'fortran')` or required `add_languages('fortran')`) or `CMakeLists.txt` (`project(... Fortran)` or non-`OPTIONAL` `enable_language(Fortran)`) proves a Fortran compiler is needed, `--explain` adds `a Fortran compiler` to `build needs` and `--fix` / MCP add `gfortran` (Alpine, Debian or Ubuntu) or `gcc-gfortran` (RHEL or Amazon Linux) to `build_packages` (#943, thanks [@sugarzzzcccsss](https://github.com/sugarzzzcccsss))
+- `--explain --build-info`, `--fix --build-info` and MCP `explain_install_failure`: when a `.tar.gz` sdist's root `meson.build` (`project(..., 'fortran')` or required `add_languages('fortran')`) or `CMakeLists.txt` (`project(... Fortran)` or non-`OPTIONAL` `enable_language(Fortran)`) proves a Fortran compiler is needed, `--explain`'s text output adds `a Fortran compiler` to its `build needs` line, and `--fix` / MCP add `a Fortran compiler` to `build_packages.needs`, with `gfortran` (Alpine, Debian or Ubuntu) or `gcc-gfortran` (RHEL or Amazon Linux) and the C compiler's packages in `build_packages.command` (#943, thanks [@sugarzzzcccsss](https://github.com/sugarzzzcccsss))
 
 ## 0.18.0 (2026-12-04)
 

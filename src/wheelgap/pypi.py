@@ -682,6 +682,23 @@ def _fold_name(part: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", part.casefold()) if unicodedata.category(c) != "Cf")
 
 
+# Root build files that may prove a Fortran compiler, by lower-cased name.
+_ROOT_BUILD_FILES = {"meson.build": "meson.build", "cmakelists.txt": "CMakeLists.txt"}
+
+
+def _keep_root_file(
+    tar: tarfile.TarFile, member: tarfile.TarInfo, rest: str, name: str, kept: dict[str, bytes | None]
+) -> None:
+    """Keep root file `name`'s content in `kept`, or None when it may not be what the build reads: not a plain file
+    named exactly so, bigger than SETUP_PY_MAX_BYTES, or a second copy with other content."""
+    if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or rest != name or member.size > SETUP_PY_MAX_BYTES:
+        kept[name] = None
+        return
+    f = tar.extractfile(member)
+    data = f.read() if f else b""
+    kept[name] = None if name in kept and kept[name] != data else data
+
+
 def _root_pyproject(stream: _Limited) -> bytes | None:
     """The pyproject.toml pip finds at the root of the unpacked sdist, read from an uncompressed tar stream, or None.
 
@@ -711,10 +728,7 @@ def _root_pyproject(stream: _Limited) -> bytes | None:
     found: bytes | None = None
     compiled = setup_uncertain = False
     setup_data: bytes | None = None
-    meson_data: bytes | None = None
-    meson_uncertain = False
-    cmake_data: bytes | None = None
-    cmake_uncertain = False
+    build_files: dict[str, bytes | None] = {}  # root meson.build and CMakeLists.txt (see _keep_root_file)
     with tarfile.open(fileobj=stream, mode="r|", tarinfo=_TarInfo, encoding="utf-8") as tar:  # type: ignore[call-overload]
         while (member := tar.next()) is not None:
             tar.members.clear()  # stream mode keeps every header otherwise
@@ -813,34 +827,8 @@ def _root_pyproject(stream: _Limited) -> bytes | None:
                             setup_uncertain = True
                         else:
                             setup_data = data
-                if path == "meson.build":
-                    if (
-                        member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE)
-                        or rest != "meson.build"
-                        or member.size > SETUP_PY_MAX_BYTES
-                    ):
-                        meson_uncertain = True
-                    else:
-                        f = tar.extractfile(member)
-                        data = f.read() if f else b""
-                        if meson_data is not None and data != meson_data:
-                            meson_uncertain = True
-                        else:
-                            meson_data = data
-                if path == "cmakelists.txt":
-                    if (
-                        member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE)
-                        or rest != "CMakeLists.txt"
-                        or member.size > SETUP_PY_MAX_BYTES
-                    ):
-                        cmake_uncertain = True
-                    else:
-                        f = tar.extractfile(member)
-                        data = f.read() if f else b""
-                        if cmake_data is not None and data != cmake_data:
-                            cmake_uncertain = True
-                        else:
-                            cmake_data = data
+                if (build_file := _ROOT_BUILD_FILES.get(path)) is not None:
+                    _keep_root_file(tar, member, rest, build_file, build_files)
             if path != "pyproject.toml":
                 continue
             if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or rest != "pyproject.toml":
@@ -867,10 +855,9 @@ def _root_pyproject(stream: _Limited) -> bytes | None:
             pure = None
     if (box := _sdist_pure.get()) is not None:
         box.append(pure)
-    needs_fortran = (
-        meson_data is not None and not meson_uncertain and _meson_needs_fortran(meson_data.decode("utf-8", "replace"))
-    ) or (
-        cmake_data is not None and not cmake_uncertain and _cmake_needs_fortran(cmake_data.decode("utf-8", "replace"))
+    meson, cmake = build_files.get("meson.build"), build_files.get("CMakeLists.txt")
+    needs_fortran = (meson is not None and _meson_needs_fortran(meson.decode("utf-8", "replace"))) or (
+        cmake is not None and _cmake_needs_fortran(cmake.decode("utf-8", "replace"))
     )
     if (fbox := _sdist_fortran.get()) is not None:
         fbox.append(needs_fortran)
