@@ -13,7 +13,7 @@ Flags that take a list (`-p`, `-t`, `--extra`, `--group`, `--only-group`, `--ign
 can be repeated; `-p`, `-t`, `--ignore` and `--advisory` also take comma-separated values. Flags win over
 [`[tool.wheelgap]`](configuration.md).
 
-`wheelgap --help` lists the flags of the version you run. This page describes `main`; flags marked **after 0.17.0**
+`wheelgap --help` lists the flags of the version you run. This page describes `main`; flags marked **after 0.18.0**
 aren't in a release yet.
 
 ## Targets
@@ -102,7 +102,7 @@ With one pinned package (`packaging==25.0`) in `requirements.txt`:
 ```console
 $ wheelgap --dockerfile Dockerfile --dockerfile-inputs -p 3.13 -t linux-x86_64
 wheelgap: note: Dockerfile:4: RUN pip install -r reads requirements.txt
-wheelgap 0.17.0 · requirements.txt (Dockerfile:4) · 1 package · Python 3.13
+wheelgap 0.18.0 · requirements.txt (Dockerfile:4) · 1 package · Python 3.13
 
 ✓ The 1 package has a wheel for 1 target.
 ```
@@ -138,6 +138,7 @@ When no install line is left to read, that is an error too, and it names the lin
 | `RUN pip install -r FILE` — also `pip3`, `python -m pip`, `python3 -m pip`, `/usr/local/bin/pip`; `pythonX.Y -m pip` and `pipX.Y` when X.Y is every Python checked; a venv's `pip` when an earlier `python -m venv` made it, also through `ENV PATH=/venv/bin:$PATH` (with `$NAME` from an earlier `ENV` or `ARG` expanded, as BuildKit does: `ENV PATH="$VIRTUAL_ENV/bin:$PATH"`) or `. /venv/bin/activate` | The file's requirements, with `-c FILE` and the flags below |
 | `RUN pip install NAME`, `NAME==VERSION`, `"NAME>=1,<2"`, `NAME[extra]`, alone or beside `-r FILE` — `RUN pip install numpy==2.3.4`, `pip install "numpy<3" pandas`, `pip install 'uvicorn[standard]'` | Checked the way requirements given on wheelgap's own command line are (`wheelgap numpy==2.3.4 pandas`): a pin is that version, and anything else is the newest release pip would pick today, with a note (`Dockerfile:5: RUN pip install names 1 unpinned package (pandas), so the newest matching release was checked`). Each such line is its own source in the report, labelled `Dockerfile:5`, and `--json` lists the lines in [`dockerfile_packages`](output.md#json). What the names pull in is checked with `--deps`, as for any input, extras included. A name written with a variable is read when the variable has a literal value from an earlier `ENV` or `ARG` (`ARG TORCH=2.4.1` then `pip install torch==$TORCH`), with a note that the `ARG`'s default was used (pass `--build-arg` if your build sets another). Only a line that names nothing but `pip`, `setuptools` and `wheel` is passed over; `pip install uv` or `poetry` is checked like any other package |
 | `RUN uv pip install --system -r FILE` | The file's requirements as uv installs them (below), with `-c FILE` and uv's flags. The `COPY --from=ghcr.io/astral-sh/uv[:TAG] /uv /uvx DEST/` that puts uv in the image is read (`/uvx` is optional) |
+| `RUN uv pip install --system NAME`, `NAME==VERSION`, `"NAME>=1,<2"`, alone or beside `-r FILE` | Checked as uv installs the requirement. Exact pins use the named version; bare names and ranges are resolved with uv-specific safeguards. If the selected release cannot be established safely, the result is `unknown`, with an explanation. Dependencies remain outside the check unless they are explicitly listed. |
 | `RUN uv sync --locked` or `--frozen` | The `uv.lock` and `pyproject.toml` in the folder the line runs in, followed back to the build context as a `-r` file is — they must come from beside each other there — and the lock is checked as `wheelgap uv.lock` is, with `uv sync`'s own selection: the project's dependencies and its default groups, `--no-dev` leaving the dev group out as uv does. The project itself is listed as skipped, as an editable is for `wheelgap uv.lock`; when it has a `[build-system]`, uv builds it in the image, and the build requirements it fetches for that, which the lock doesn't pin, aren't checked. The sync's flags and files, and what it refuses, are below |
 | `python --version`, `pip --version`, `pip list`/`freeze`/`show`/`check` | Install nothing, whatever the `PATH` |
 
@@ -204,8 +205,8 @@ install -q`).
 | `--color auto` / `always` / `never` (or `=never`) | uv's only values: output alone |
 | `--keyring-provider disabled` / `subprocess` (or `=disabled`) | uv's only values: authentication alone, not which requirements are selected |
 | `--no-break-system-packages` | Taken with no value: uv's default, so it doesn't change what is installed; it may be combined with `--break-system-packages`, as uv allows: whichever of the two comes last counts, so either may then be given again (`--break-system-packages --no-break-system-packages --break-system-packages`). With `UV_BREAK_SYSTEM_PACKAGES` set (by `ENV`, `ARG` or on the `RUN`, to any value, `0` too), a line whose last of the two is `--no-break-system-packages` is an error, since uv exits on it |
-| `--no-editable` | Taken with no value: editable lines are refused here, so this is a no-op for the pinned requirements that are read |
-| `--no-editable-package NAME` (or `=NAME`) | uv's package names: editable lines are refused here, so this is a no-op for the pinned requirements that are read |
+| `--no-editable` | Taken with no value: editable lines are refused here, so this is a no-op for the requirements that are read |
+| `--no-editable-package NAME` (or `=NAME`) | uv's package names: editable lines are refused here, so this is a no-op for the requirements that are read |
 | `--refresh-package NAME` (or `=NAME`) | uv's package names: only that package's cached data is revalidated |
 | `--reinstall-package NAME` (or `=NAME`) | uv's package names: only that package is installed again |
 
@@ -412,9 +413,9 @@ that quotes a requirements file or a lockfile line, in every output format.
 | `--prefer-binary` with a requirement that isn't pinned with `==`, or with `--deps` | pip may take an older release that has a wheel, while wheelgap checks the newest | Pin every requirement with `==`, or drop `--prefer-binary` |
 | An include that no `COPY` puts where pip looks (pip would stop the build), one where a `COPY` puts a different file, a URL, a `${VAR}`, an absolute path, an abbreviated option (`--req`), an include on a line with an editable, or a symlink anywhere in the chain | Which file pip reads in the image isn't known | Write the include as a plain `-r FILE` / `-c FILE` with a path relative to the including file, and `COPY` that file (not a symlink) to the same spot beside it in the image |
 | An unquoted extras requirement (`uvicorn[standard]`) when a file may match it as a glob | The shell leaves it as written unless the working folder has a file named like the requirement with one letter of the extras in place of the brackets (`uvicorns`), and then pip installs that file's name. wheelgap reads it as the requirement it spells only when it can tell that no such name is there: the folder is one the Dockerfile made, or `/` of an official python image (whose root folders, `usr`, `lib`, `etc` and the rest, are known: `pip install us[r]` there stops), not `/usr/…` or another folder of the base image; the image is one wheelgap read, and no `COPY` from the build context, `WORKDIR`, or unread command before the install may put a matching name in it. A path with brackets (`./pkg[dev]`, `-e ./pkg[dev]`) stops as a project folder or an editable install | Quote it (`'uvicorn[standard]'`) and it is read whatever the folder holds |
-| Under `uv pip install --system`, a requirement (in `FILE`, in a file it includes, or named on the line, except on a PyTorch-index line, above) that isn't pinned with `==`, by itself or by a constraints file; or `--deps` | For a range uv and pip can pick different versions, and wheelgap picks as pip does: an unpinned requirement is an error naming the `RUN` line, the requirement and its file | Pin every requirement |
+| `--deps` with `uv pip install --system` | uv can resolve dependencies differently from pip, and wheelgap cannot safely predict the resulting dependency versions | Check the explicitly listed requirements without `--deps`, or use a lockfile |
 | Under `uv pip install`, a `-r` or `-c` file not named `*.txt` or `*.in` | uv reads other names as locks, scripts or projects | Name a requirements file `*.txt` or `*.in`, or install it with pip |
-| Under `uv pip install`, an option line other than a plain `-r FILE` or `-c FILE` in any file the line reads (`--extra-index-url`, `--index-url`, `--no-binary`, `--only-binary`, `--pre`, `-e`) | uv reads these by its own rules, and with a second index it takes the first one that has the package, where pip takes the best file of them all. A requirement with its own `--hash` is fine | Keep the file to plain requirements and `-r`/`-c` lines |
+| Under `uv pip install`, an option line other than a plain `-r FILE` or `-c FILE` in any file the line reads (`--extra-index-url`, `--index-url`, `--no-binary`, `--only-binary`, `--pre`, `-e`) | uv reads these by its own rules, and with a second index it takes the first one that has the package, where pip takes the best file of them all. An exact-pin requirement with its own `--hash` is supported; hash-constrained uv ranges and bare names return `unknown` because hashes may change the selected release | Keep the file to plain requirements and `-r`/`-c` lines |
 | Under `uv pip install`, a `-r` inside a constraints file | pip installs what it names, uv only constrains with it | Move the `-r` to a requirements file |
 | Before a `uv pip install` line, a `COPY` that brings a non-empty `uv.toml` or a `pyproject.toml` with a non-empty `[tool.uv]` table, anywhere in what it brings, and an earlier `RUN` command wheelgap can't see into that names a `uv.toml` or a `pyproject.toml` | The image's `uv pip install` would read settings from them. A plain `pyproject.toml` — `COPY . .` brings one for nearly every project — is fine, as is a `uv.toml` that sets nothing; a file that isn't valid TOML or isn't UTF-8, or that is a symlink inside a copied folder, is refused, naming its path in the build context | Copy the requirements file alone and run `uv pip install` before the `COPY` that brings it |
 
@@ -468,9 +469,15 @@ says "if it satisfies".
 
 **How the answer differs for uv.** The answer follows uv, not pip: uv checks only the lower bound of a release's
 `Requires-Python`, so a pin that pip refuses for an upper bound is checked as uv installs it, and the report says
-which packages that changes (`pip_refuses` in `--json`). For a range the two can pick different versions, and
-wheelgap picks as pip does — that is why under uv every requirement must be pinned with `==` and `--deps` can't be
-used (in the refusal list above).
+which packages that changes (`pip_refuses` in `--json`).
+
+Bare names and version ranges under `uv pip install --system` are also read. wheelgap checks release selection
+conservatively and reports `unknown` when it cannot establish a reliable answer. This includes differences between
+pip's and uv's selected releases, explicitly requested or selected pre-releases, incomplete or invalid index
+metadata, and hash-constrained ranges. Rather than reporting a misleading wheel gap, the result includes an
+explanation. A target the selected release has no file for shows `unknown` when an older release in the range that
+uv would take has one, as on a pip line, and `missing` when none has. Dependency resolution with `--deps` is still
+unsupported for uv installation lines.
 
 **What stays unknown, and is said in the notes:** the pip version the install lines run (a
 `pip install --upgrade pip` line is passed over; wheelgap answers for a current pip), and pip, setuptools and wheel
@@ -670,8 +677,19 @@ A wheel that would fit but whose release was yanked is named with the reason `ya
 
 `--from-log FILE` reads a failed pip, uv, Poetry or PDM install log (`-` reads stdin), finds the
 packages that failed to build, and checks each one as `--explain --suggest` does: why no wheel fits, and the release
-that has one. The log doesn't say where the install ran, so pass `-p` and `-t` for that machine (or `--dockerfile` for
-a docker build); without them it's an error.
+that has one. When `-p` isn't given, the Python is read from the log: uv's own `Using CPython 3.13.1 interpreter at:`
+line (or a uv-managed Python's `Using CPython 3.12.15`; `+freethreaded` reads as `3.14t`), uv pip's `Using Python
+3.12.3 environment at:` line, or a pip build folder such as `build/lib.linux-x86_64-cpython-313` or
+`build/temp.win-arm64-cpython-313t` (free-threaded `3.13t`). When `-t` isn't given, a macOS or Windows build folder
+(`macosx-14.0-arm64`, `win-amd64`, `win-arm64`, `win32`) gives the platform too; one wheelgap can't map, such as
+macOS `universal2`, needs `-t`. A `linux-*` folder gives only the Python, since it names the kernel's machine with no
+32-bit or libc correction (a 32-bit Raspberry Pi OS on a 64-bit kernel logs `linux-aarch64`, linux/386 on x86_64 and
+Alpine log `linux-x86_64`). Otherwise `-t` is this machine's platform (`linux-x86_64`, `linux-aarch64`, `macos-arm64`,
+`macos-x86_64`, `win-amd64`, `win-arm64`, `win32`; musl when `packaging.tags` says so): that of the Python wheelgap
+runs under, so an x64 Python on Windows ARM reports `win-amd64`. A note says what was assumed (in `--json` as
+[`from_log_notes`](output.md#json), and in `--markdown`); pass `-t` for the install's platform if it ran in a
+container or elsewhere (such as `musl-x86_64` for Alpine, or the 32-bit target), or `--dockerfile` for a docker build.
+If the log names no Python, or more than one, it's an error.
 
 ```bash
 wheelgap --from-log install.log -p 3.13 -t win-arm64
@@ -836,7 +854,29 @@ Following the usual output, say how to fix each gap cell (a package on a target,
    pre-release, and keeping a wheel on every target the package has one on now), with what to run or change for the
    input: `uv lock --upgrade-package NAME` for a uv.lock (`uv lock --script SCRIPT --upgrade-package NAME` for a
    script's lock; a bare name, since uv applies `NAME==VERSION` to every Python the lock covers, then check it reached
-   VERSION), the new pins for a requirements file, in the file whose line pins the package (a `-r` include's own file;
+   VERSION; when another locked package's requirement rules the release out, its name goes into the same command when
+   all of these hold: that package comes from PyPI; nothing pins it (no `==`, `==X.*` or `===` in the project's
+   requirements, the lock's `[manifest]` or another locked package's requirements, and no override); every one of
+   those requirements could be read, and none of their bounds on it sits under a marker that names an extra or a
+   Python version that doesn't hold for every Python the lock covers (uv may drop such a bound); the project
+   declares no `dependency-metadata`; uv resolves as it does by default (no `resolution` but `highest`, no
+   `fork-strategy` but `requires-python`, and no `prerelease = "allow"`, in the lock's `[options]` or the project's
+   `[tool.uv]` or `uv.toml`, and no specifier asking for a pre-release of it); every other locked package that
+   requires the gap package, on any platform, could be read; the release of it uv would pick, looked up on pypi.org
+   (its newest final, non-yanked release uploaded before any `exclude-newer` for it that every specifier on it
+   allows, bounds such as `<3` included, on every platform, as uv applies them), admits both the lowest Python the
+   lock covers (otherwise uv forks the lock by Python, which wheelgap doesn't follow) and the target's Python, keeps
+   a wheel on every target the locked release has one on, and accepts the locked release of every other package it
+   requires; and the release of the gap package uv then lands on (picked the same way, under that release's
+   requirement on it, the project's and every other locked package's, passing over a release whose own
+   requirements leave out the locked release of a package the command doesn't move, as uv does) is newer than the
+   locked one, has the wheel for the target and keeps every wheel the locked one has. A bound from a package locked
+   from an index may move with it, so the release is picked with and without such bounds, both must pass, and the
+   lower one is named. VERSION is then that release, not the nearest one with the wheel: `pydantic` pins
+   `pydantic-core` exactly, so its newest release moves `pydantic-core` to that pin; and since uv upgrades the gap
+   package once for every target, its other upgrade lines name that release too (where it has their wheel; else
+   the hold stays). The check that the gap package
+   reached VERSION is still what proves it, since wheelgap doesn't resolve), the new pins for a requirements file, in the file whose line pins the package (a `-r` include's own file;
    for one that pins hashes, `pip-compile --upgrade-package NAME==VERSION` or `uv pip compile --upgrade-package
    NAME==VERSION` to regenerate it), `poetry update NAME` or
    `pdm update NAME` for those locks (they stay within `pyproject.toml`'s constraints, so check the release they pick),
@@ -857,8 +897,18 @@ Following the usual output, say how to fix each gap cell (a package on a target,
    wheel index, as below. When both exist, the upgrade comes first and the gap wheel is listed as the fallback
    ("if you can't upgrade NAME"); the gap wheel section opens with "As a fallback" when `--fix` names an upgrade.
 3. **No fix yet**, with the reason (no newer release has a wheel; every one that has drops a wheel elsewhere, naming
-   what the nearest one drops; `--no-binary`; or, with `--deps`, a package whose newer release with the wheel another
-   package in the resolved tree rules out, naming that package and its requirement to upgrade or relax instead; a
+   what the nearest one drops; `--no-binary`; or, with `--deps` or for a uv.lock, a package whose newer release with
+   the wheel another package in the resolved tree rules out, naming that package and its requirement to upgrade or
+   relax instead, which for a uv.lock is only when it can't be upgraded with the gap package as above: it isn't from
+   PyPI, something pins it, a locked package that requires it couldn't be read, a bound on it sits under a marker
+   that names an extra or a Python version not every Python of the lock meets, the project declares
+   `dependency-metadata`, a `resolution`, `fork-strategy` or `prerelease` setting isn't uv's default, a specifier
+   asks for a pre-release of it, another locked package that requires the gap package couldn't be read, the
+   release of it uv would pick leaves out the lock's lowest Python or the target's, drops a wheel the locked release
+   has, or needs a release of another package other than the locked one, the release of the gap package uv would
+   then land on has no wheel for the target or drops one the locked release has, or its releases weren't looked up on
+   pypi.org (offline or with no lookups, `--index-url` or a mirror other than PyPI, a name kept private, a failed
+   fetch, or the lookups out of time); a
    dependency that only a `-c` constraint or `exclude-newer` holds back gets the upgrade, with that to change, and
    no line of its own to edit), the package's issue tracker where no newer release has a wheel, and,
    on a free-threaded target whose release has only abi3 wheels, a line saying so. For a uv.lock, when what the newer
@@ -888,8 +938,9 @@ empty-fill note always names the UTC time the list was fetched. It never
 changes a status, the summary or the exit code: wheelgap still reports what PyPI has. `--offline` refuses the flag
 with an error; with `--index-url`, `index-url` in `[tool.wheelgap]` or a `WHEELGAP_INDEX_URL` mirror it's off and
 reads nothing. If the list can't be read, a note on stderr says so. With `--json` it adds
-[`gap_wheels`](output.md#fix), and each package's `fix` and the top-level `fix_summary`. There's no
-config key for it.
+[`gap_wheels`](output.md#fix), each package's `fix`, and the top-level `fix_summary` and `fix_commands`.
+Use `fix_commands` for exact argument arrays and expected versions where available. Entries with a `reason`
+instead of a command need manual attention; see [the JSON output](output.md#fix). There's no config key for it.
 See [Installing from the gap wheel index](recipes.md#installing-from-the-gap-wheel-index).
 
 With `--explain` too, a target a newer official release fixes gets an `upgrade:` line first, and

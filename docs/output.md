@@ -25,7 +25,7 @@ Add `set -o pipefail` when you pipe the output, so input errors still fail.
 
 <!-- sample: uvproj -p 3.13 -t linux-aarch64,musl-aarch64 -->
 ```text
-wheelgap 0.17.0 · uv.lock · 5 packages · Python 3.13
+wheelgap 0.18.0 · uv.lock · 5 packages · Python 3.13
 
 package                  version  linux-aarch64  musl-aarch64
 fastlib                  2.0.0    ● source       ● source
@@ -550,7 +550,9 @@ values have `kind` and that kind's keys:
 - `"gap_wheel"`: `wheel`, `url`, `sha256` and `unofficial: true`;
 - `"none"`: `reason` (`no_newer_release`, `loses_wheel`, `uv_may_fork`, `not_looked_up`, `no_binary` or, with
   `--deps` or for a `uv.lock`, `held_back`: another package in the resolved tree or the lock requires a range that rules out the newer release
-  with the wheel), `abi3_only` and `build_packages` (`null`, or with [`--build-info`](#build-info) the distro
+  with the wheel; for a `uv.lock`, only when that package can't be upgraded with it, or the release of the gap
+  package uv would land on with it has no wheel there, as [`--fix`](cli.md#fix) describes; otherwise the fix is an
+  `upgrade` to that release, whose `how` names both), `abi3_only` and `build_packages` (`null`, or with [`--build-info`](#build-info) the distro
   packages to build it from source: `distro`, `command`, `packages`, `needs` and `distro_python`). With
   `loses_wheel` or `uv_may_fork`, also what the text's line says: `drops` (`null`, or the nearest newer release with
   the wheel, `version`, and the `targets` it has no wheel for that the checked release has one for), `blocked`
@@ -567,6 +569,16 @@ values have `kind` and that kind's keys:
 The top-level `fix_summary` counts them: `{"gaps": 6, "upgrade": 4, "gap_wheel": 2, "none": 0, "not_looked_up": 0,
 "uv_may_fork": 0}`, where `none` counts only the gaps with no known fix and `gaps` is the sum of the other five. `gap_wheels` still
 lists every cell a gap wheel fills, the fallback ones too.
+
+The top-level `fix_commands` list groups official upgrade advice by input. Each entry includes `source`,
+`packages`, `targets`, `expect` (package, minimum version and affected target labels), `edits` (absolute `file`,
+the requirement `from` and `to`, as in `fix`'s `edits`, and `script`: whether it is in a script block), and the
+plain-text `advice`.
+When exact steps are known, `command` is an argument array, `cwd` is the absolute working directory,
+and `then` contains subsequent argument arrays (such as uv sync). Apply the edits first, verify the
+expected release on each affected target before subsequent steps, and rerun wheelgap. If the working
+directory, prerequisites or installer options are uncertain, there is a `reason` instead of a command.
+The list never supplies a gap-wheel installation command and never executes anything.
 
 With `--json --explain --fix`, each package also gets `gap_wheel`: an object keyed by target label (only the targets a
 gap wheel fills, so `{}` when none does) whose values have `wheel`, `url` and `sha256`, and `install` (the pip command)
@@ -601,8 +613,10 @@ for which to check next, never used to choose; those come first), and `[]` other
 [Which file is read](inputs.md#which-file-is-read).
 `from_log_notes` (with [`--from-log`](cli.md#from-log) only, `[]` in the usual case) lists each
 failed package checked at its latest release because the log doesn't name its version, one object each: `name`,
-`version` (the release checked), `kind` (`latest`) and the `message` the note on stderr has. `--markdown` adds the same
-message as a `> **Note:**` line.
+`version` (the release checked), `kind` (`latest`) and the `message` the note on stderr has. When `-p` or `-t` wasn't
+given, it starts with one `{"kind": "assumed-target", "message": ...}` object (no `name` or `version`) whose `message`
+is the stderr note saying which Python and platform were checked and where each came from (the log, or this machine).
+`--markdown` adds each message as a `> **Note:**` line.
 `dockerfile_notes` lists what a `--dockerfile` answer leaves out, one object each: the `dockerfile`
 path as given, the `line` it is about (or `null`), a `kind` to match on and the `message` the note on stderr has.
 The kinds: `image-not-read` (`-p` and `-t` stood in for an [image wheelgap can't read](cli.md#dockerfile));
@@ -659,9 +673,11 @@ mapped to the reason, as in `{"agent_client_protocol-0.11.1-py3-none-any.whl": "
 `results` are still uv's. See [uv.lock](inputs.md#uvlock).
 
 A package that is `unknown` on a target for a reason other than a failed lookup gets `unknown_reasons`, with or
-without `--explain`: each such target mapped to why. For now that's a Poetry 1.x `poetry.lock` checked without a
-`pyproject.toml` that declares the project's dependencies, or one whose project requires the package there only under a
-marker or Python restriction wheelgap can't decide; see [poetry.lock](inputs.md#poetrylock).
+without `--explain`: each such target mapped to why. That's a version range or bare name whose newest release has no
+file there while an older release the range allows does, which pip falls back to (see
+[differences](differences.md#version-ranges)); a Poetry 1.x `poetry.lock` checked without a `pyproject.toml` that
+declares the project's dependencies; or one whose project requires the package there only under a marker or Python
+restriction wheelgap can't decide (see [poetry.lock](inputs.md#poetrylock)).
 
 If an input can't be read (a missing lockfile, an unknown target, a bad `[tool.wheelgap]` value), `--json` prints an
 error object on stdout instead of results, next to the usual `wheelgap: error:` line on stderr and exit code 2:
@@ -692,7 +708,7 @@ wheels go in a collapsed section.
 ```markdown
 ### wheelgap: 3 of 5 packages have gaps
 
-wheelgap 0.17.0 · `uv.lock` · 5 packages · Python 3.13
+wheelgap 0.18.0 · `uv.lock` · 5 packages · Python 3.13
 
 | package | version | linux-aarch64 | musl-aarch64 |
 | --- | --- | --- | --- |

@@ -31,7 +31,7 @@ read `index-url` in `[tool.wheelgap]`, a simple index whose URL has no credentia
 the command line. `list_targets` and `suggest_targets` contact nothing. Like wheelgap the server needs nothing beyond
 `packaging`.
 
-- `check_project` (Unreleased): start here when checking a project folder.
+- `check_project`: start here when checking a project folder.
   Pass only `path`. It finds the same input as the CLI, reports it in
   `directory_inputs`, and discovers Python and platforms from
   `[tool.wheelgap]`, then a single Dockerfile at the project root (its final
@@ -325,6 +325,9 @@ No arguments.
 - each entry of `gaps` gets `fix`, by target (labelled like `results`): its way out, as
   [`packages[].fix`](output.md#fix) of `--json --fix`: `upgrade` (a newer release has the wheel, with `version` and
   `how`) first, then `gap_wheel`, else `none` with a `reason`; and `fix_summary` counts them.
+  `fix_commands` carries the same structured upgrade advice as the CLI, with full Python and platform labels in
+  `targets` and `expect`. Entries without `command` require manual action; verify the expected versions before
+  running subsequent steps. See [JSON output](output.md#fix).
 
 Without `fix`, none of these keys are returned and nothing is requested. With it, the server makes one request to
 wheelgap.github.io that names no package, and one request to pypi.org per gap package positively
